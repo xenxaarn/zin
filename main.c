@@ -1,6 +1,6 @@
 #define _DEFAULT_SOURCE
 #define _BSD_SOURCE
-#define _GNU_SOURC
+#define _GNU_SOURCE
 
 #include <string.h>
 #include <sys/types.h>
