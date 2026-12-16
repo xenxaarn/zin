@@ -466,6 +466,8 @@ void editorDelRow(int at) {
   memmove(&E.row[at], &E.row[at + 1], sizeof(erow) * (E.numrows - at - 1));
   for (int j = at; j < E.numrows - 1; j++) E.row[j].idx--;
   E.numrows--;
+  if (at < E.numrows)
+    editorUpdateSyntax(&E.row[at]);
   E.dirty++;
 }
 
@@ -826,7 +828,6 @@ void editorRefreshScreen(void) {
                                             (E.rx - E.coloff) + 1);
   abAppend(&ab, buf, strlen(buf));
 
-  abAppend(&ab, "\x1b[H", 3);
   abAppend(&ab, "\x1b[?25h", 6);
 
   write(STDOUT_FILENO, ab.b, ab.len);
@@ -899,7 +900,7 @@ void editorMoveCursor(int key){
       }
     break;
     case ARROW_UP:
-      if (E.cy != E.screenrows -1){
+      if (E.cy != 0){
     E.cy--;
       }
     break;
