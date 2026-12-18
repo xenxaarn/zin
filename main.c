@@ -118,6 +118,20 @@ void die(const char *s) {
   exit(1);
 }
 
+void *xmalloc(size_t len) {
+  void *p = malloc(len ? len : 1);
+  if (p == NULL)
+    die("malloc");
+  return p;
+}
+
+void *xrealloc(void *p, size_t len) {
+  void *new = realloc(p, len ? len : 1);
+  if (new == NULL)
+    die("realloc");
+  return new;
+}
+
 void disableRawMode(void) {
   if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &E.orig_termios) == -1)
     die("tcsetattr");
@@ -230,7 +244,7 @@ int is_separator(int c) {
 }
 
 void editorUpdateSyntax(erow *row) {
-  row->hl = realloc(row->hl, row->rsize);
+  row->hl = xrealloc(row->hl, row->rsize);
   memset(row->hl, HL_NORMAL, row->rsize);
 
   if (E.syntax == NULL) return;
@@ -415,7 +429,7 @@ void editorUpdateRow(erow *row) {
     if (row->chars[j] == '\t') tabs++;
 
   free(row->render);
-  row->render = malloc(row->size + tabs*(ZIN_TAB_STOP -1) + 1);
+  row->render = xmalloc(row->size + tabs*(ZIN_TAB_STOP -1) + 1);
 
   int idx = 0;
   for (j = 0; j < row->size; j++) {
@@ -434,13 +448,13 @@ void editorUpdateRow(erow *row) {
 void editorInsertRow(int at, char *s, size_t len){
   if (at < 0 || at > E.numrows) return;
 
-  E.row = realloc(E.row, sizeof(erow) * (E.numrows + 1)); 
+  E.row = xrealloc(E.row, sizeof(erow) * (E.numrows + 1)); 
   memmove(&E.row[at + 1], &E.row[at], sizeof(erow) * (E.numrows - at));
   for (int j = at + 1; j <= E.numrows; j++) E.row[j].idx++;
 
   E.row[at].idx = at;
   E.row[at].size = len;
-  E.row[at].chars = malloc(len + 1);
+  E.row[at].chars = xmalloc(len + 1);
   memcpy(E.row[at].chars, s, len);
   E.row[at].chars[len] = '\0';
   
@@ -473,7 +487,7 @@ void editorDelRow(int at) {
 
 void editorRowInsertChar(erow *row, int at, int c) {
   if (at < 0 || at > row->size) at = row->size;
-  row->chars = realloc(row->chars, row->size + 2);
+  row->chars = xrealloc(row->chars, row->size + 2);
   memmove(&row->chars[at + 1], &row->chars[at], row->size - at + 1);
   row->size++;
   row->chars[at] = c;
@@ -482,7 +496,7 @@ void editorRowInsertChar(erow *row, int at, int c) {
 }
 
 void editorRowAppendString(erow *row, char *s, size_t len) {
-  row->chars = realloc(row->chars, row->size + len + 1);
+  row->chars = xrealloc(row->chars, row->size + len + 1);
   memcpy(&row->chars[row->size], s, len);
   row->size += len;
   row->chars[row->size] = '\0';
@@ -543,7 +557,7 @@ char *editorRowsToString(int *buflen) {
     totlen += E.row[j].size + 1;
   *buflen = totlen;
 
-  char *buf = malloc(totlen);
+  char *buf = xmalloc(totlen);
   char *p = buf;
   for (j = 0; j < E.numrows; j++) {
     memcpy(p, E.row[j].chars, E.row[j].size);
@@ -596,7 +610,16 @@ void editorSave() {
   int fd = open(E.filename, O_RDWR | O_CREAT, 0644);
   if (fd != -1) {
     if (ftruncate(fd, len) != -1) {
-      if (write(fd, buf, len) == len) {
+      ssize_t written = 0;
+      while (written < len) {
+        ssize_t n = write(fd, buf + written, len - written);
+        if (n == -1) {
+          if (errno == EINTR) continue;
+          break;
+        }
+        written += n;
+      }
+      if (written == len) {
         close(fd);
         free(buf);
         E.dirty = 0;
@@ -654,7 +677,7 @@ void editorFindCallback(char *query, int key) {
       E.rowoff = E.numrows;
 
       saved_hl_line = current;
-      saved_hl = malloc(row->rsize);
+      saved_hl = xmalloc(row->rsize);
       memcpy(saved_hl, row->hl, row->rsize);
       memset(&row->hl[match - row->render], HL_MATCH, strlen(query));
       break;
@@ -844,7 +867,7 @@ void editorSetStatusMessage(const char *fmt, ...) {
 
 char *editorPrompt(char *prompt, void (*callback)(char *, int)) {
   size_t bufsize = 128;
-  char *buf = malloc(bufsize);
+  char *buf = xmalloc(bufsize);
   size_t buflen = 0;
   buf[0] = '\0';
 
