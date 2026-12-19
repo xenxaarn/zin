@@ -602,6 +602,13 @@ void editorOpen(char *filename){
     E.final_newline = has_newline;
     editorInsertRow(E.numrows, line, linelen);
   }
+  if (ferror(fp)) {
+    int saved_errno = errno ? errno : EIO;
+    free(line);
+    fclose(fp);
+    errno = saved_errno;
+    die("read file");
+  }
   free(line);
   fclose(fp);
   E.dirty = 0;
