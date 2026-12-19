@@ -4,6 +4,7 @@
 
 #include <string.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <ctype.h>
 #include <sys/ioctl.h>
 #include <errno.h>
@@ -78,6 +79,8 @@ struct editorConfig {
   int numrows;
   erow *row;
   int dirty;
+  int crlf;
+  int final_newline;
   char *filename;
   char statusmsg[80];
   time_t statusmsg_time;
@@ -552,20 +555,22 @@ void editorDelChar() {
 
 char *editorRowsToString(int *buflen) {
   int totlen = 0;
-  int j;
-  for (j = 0; j < E.numrows; j++)
-    totlen += E.row[j].size + 1;
+  for (int j = 0; j < E.numrows; j++) {
+    totlen += E.row[j].size;
+    if (j < E.numrows - 1 || E.final_newline)
+      totlen += E.crlf ? 2 : 1;
+  }
   *buflen = totlen;
-
   char *buf = xmalloc(totlen);
   char *p = buf;
-  for (j = 0; j < E.numrows; j++) {
+  for (int j = 0; j < E.numrows; j++) {
     memcpy(p, E.row[j].chars, E.row[j].size);
     p += E.row[j].size;
-    *p = '\n';
-    p++;
+    if (j < E.numrows - 1 || E.final_newline) {
+      if (E.crlf) *p++ = '\r';
+      *p++ = '\n';
+    }
   }
-
   return buf;
 }
 
@@ -582,13 +587,21 @@ void editorOpen(char *filename){
   size_t linecap = 0;
   ssize_t linelen;
 
-  while((linelen = getline(&line, &linecap, fp)) != -1) {
-    while (linelen > 0 && (line[linelen -1] == '\n' ||
-                              line[linelen -1] == '\r'))
-
+  int detected_line_ending = 0;
+  while ((linelen = getline(&line, &linecap, fp)) != -1) {
+    int has_newline = linelen > 0 && line[linelen - 1] == '\n';
+    if (has_newline) {
       linelen--;
+      int is_crlf = linelen > 0 && line[linelen - 1] == '\r';
+      if (!detected_line_ending) {
+        E.crlf = is_crlf;
+        detected_line_ending = 1;
+      }
+      if (is_crlf) linelen--;
+    }
+    E.final_newline = has_newline;
     editorInsertRow(E.numrows, line, linelen);
-}
+  }
   free(line);
   fclose(fp);
   E.dirty = 0;
@@ -607,31 +620,68 @@ void editorSave() {
   int len;
   char *buf = editorRowsToString(&len);
 
-  int fd = open(E.filename, O_RDWR | O_CREAT, 0644);
-  if (fd != -1) {
-    if (ftruncate(fd, len) != -1) {
-      ssize_t written = 0;
-      while (written < len) {
-        ssize_t n = write(fd, buf + written, len - written);
-        if (n == -1) {
-          if (errno == EINTR) continue;
-          break;
-        }
-        written += n;
-      }
-      if (written == len) {
-        close(fd);
-        free(buf);
-        E.dirty = 0;
-        editorSetStatusMessage("%d bytes written to disk", len);
-        return;
-      }
+  char *resolved = realpath(E.filename, NULL);
+  const char *target = resolved ? resolved : E.filename;
+  struct stat st;
+  int exists = stat(target, &st) == 0;
+  if (!exists && errno != ENOENT) goto save_error;
+  if (exists && !S_ISREG(st.st_mode)) { errno = EINVAL; goto save_error; }
+  if (!resolved) {
+    struct stat lst;
+    if (lstat(E.filename, &lst) == 0 && S_ISLNK(lst.st_mode)) {
+      errno = EINVAL;
+      goto save_error;
     }
-    close(fd);
   }
 
+  size_t namelen = strlen(target) + sizeof(".zin-XXXXXX");
+  char *temp = xmalloc(namelen);
+  snprintf(temp, namelen, "%s.zin-XXXXXX", target);
+  int fd = mkstemp(temp);
+  if (fd == -1) { free(temp); goto save_error; }
+
+  int failed = 0;
+  int saved_errno = 0;
+  if (exists) {
+    if (fchmod(fd, st.st_mode & 07777) == -1) failed = 1;
+  } else {
+    mode_t mask = umask(0);
+    umask(mask);
+    if (fchmod(fd, 0644 & ~mask) == -1) failed = 1;
+  }
+  ssize_t written = 0;
+  while (!failed && written < len) {
+    ssize_t n = write(fd, buf + written, len - written);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) {
+      if (n == 0) errno = EIO;
+      failed = 1;
+      break;
+    }
+    written += n;
+  }
+  if (!failed && fsync(fd) == -1) failed = 1;
+  if (failed) saved_errno = errno;
+  if (close(fd) == -1 && !failed) { failed = 1; saved_errno = errno; }
+  if (!failed && rename(temp, target) == -1) { failed = 1; saved_errno = errno; }
+  if (failed) unlink(temp);
+  free(temp);
+  if (failed) { errno = saved_errno; goto save_error; }
+
+  free(resolved);
   free(buf);
-  editorSetStatusMessage("Can't save! I/O error: %s", strerror(errno));
+  E.dirty = 0;
+  editorSetStatusMessage("%d bytes written to disk", len);
+  return;
+
+save_error:
+  {
+    int saved_errno = errno;
+    free(resolved);
+    free(buf);
+    editorSetStatusMessage("Can't save! I/O error: %s", strerror(saved_errno));
+  }
+
 }
 
 void editorFindCallback(char *query, int key) {
@@ -1030,6 +1080,8 @@ void initEditor(void) {
   E.numrows = 0;
   E.row = NULL;
   E.dirty = 0;
+  E.crlf = 0;
+  E.final_newline = 1;
   E.filename = NULL;
   E.statusmsg[0] = '\0';
   E.statusmsg_time = 0;
