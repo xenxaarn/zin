@@ -63,6 +63,7 @@ typedef struct erow {
   int idx;
   int size;
   int rsize;
+  int crlf;
   char *chars;
   char *render;
   unsigned char *hl;
@@ -456,6 +457,7 @@ void editorInsertRow(int at, char *s, size_t len){
   for (int j = at + 1; j <= E.numrows; j++) E.row[j].idx++;
 
   E.row[at].idx = at;
+  E.row[at].crlf = E.crlf;
   E.row[at].size = len;
   E.row[at].chars = xmalloc(len + 1);
   memcpy(E.row[at].chars, s, len);
@@ -528,8 +530,11 @@ void editorInsertNewline() {
     editorInsertRow(E.cy, "", 0);
   } else {
     erow *row = &E.row[E.cy];
+    int old_crlf = row->crlf;
     editorInsertRow(E.cy + 1, &row->chars[E.cx], row->size - E.cx);
+    E.row[E.cy + 1].crlf = old_crlf;
     row = &E.row[E.cy];
+    row->crlf = E.crlf;
     row->size = E.cx;
     row->chars[row->size] = '\0';
     editorUpdateRow(row);
@@ -547,6 +552,7 @@ void editorDelChar() {
     E.cx--;
   } else {
     E.cx = E.row[E.cy - 1].size;
+    E.row[E.cy - 1].crlf = row->crlf;
     editorRowAppendString(&E.row[E.cy - 1], row->chars, row->size);
     editorDelRow(E.cy);
     E.cy--;
@@ -558,7 +564,7 @@ char *editorRowsToString(int *buflen) {
   for (int j = 0; j < E.numrows; j++) {
     totlen += E.row[j].size;
     if (j < E.numrows - 1 || E.final_newline)
-      totlen += E.crlf ? 2 : 1;
+      totlen += E.row[j].crlf ? 2 : 1;
   }
   *buflen = totlen;
   char *buf = xmalloc(totlen);
@@ -567,7 +573,7 @@ char *editorRowsToString(int *buflen) {
     memcpy(p, E.row[j].chars, E.row[j].size);
     p += E.row[j].size;
     if (j < E.numrows - 1 || E.final_newline) {
-      if (E.crlf) *p++ = '\r';
+      if (E.row[j].crlf) *p++ = '\r';
       *p++ = '\n';
     }
   }
@@ -590,9 +596,10 @@ void editorOpen(char *filename){
   int detected_line_ending = 0;
   while ((linelen = getline(&line, &linecap, fp)) != -1) {
     int has_newline = linelen > 0 && line[linelen - 1] == '\n';
+    int is_crlf = 0;
     if (has_newline) {
       linelen--;
-      int is_crlf = linelen > 0 && line[linelen - 1] == '\r';
+      is_crlf = linelen > 0 && line[linelen - 1] == '\r';
       if (!detected_line_ending) {
         E.crlf = is_crlf;
         detected_line_ending = 1;
@@ -601,6 +608,7 @@ void editorOpen(char *filename){
     }
     E.final_newline = has_newline;
     editorInsertRow(E.numrows, line, linelen);
+    if (has_newline) E.row[E.numrows - 1].crlf = is_crlf;
   }
   if (ferror(fp)) {
     int saved_errno = errno ? errno : EIO;
