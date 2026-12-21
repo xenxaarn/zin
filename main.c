@@ -586,8 +586,10 @@ void editorOpen(char *filename){
   editorSelectSyntaxHighlight();
 
   FILE *fp = fopen(filename, "r");
-  if (!fp)
+  if (!fp) {
+    if (errno == ENOENT) return;
     die("fopen");
+  }
 
   char *line = NULL;
   size_t linecap = 0;
