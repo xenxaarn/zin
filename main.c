@@ -178,7 +178,7 @@ int editorReadKey(void) {
       switch (seq[1]){
         case '1': return HOME_KEY;
         case '3': return DEL_KEY;
-        case '2': return END_KEY;
+        case '4': return END_KEY;
         case '5': return PAGE_UP;
         case '6': return PAGE_DOWN;
         case '7': return HOME_KEY;
@@ -191,7 +191,7 @@ int editorReadKey(void) {
         case 'B': return ARROW_DOWN;
         case 'C': return ARROW_RIGHT;
         case 'D': return ARROW_LEFT;
-        case 'E': return HOME_KEY;
+        case 'H': return HOME_KEY;
         case 'F': return END_KEY;
       }
     }
