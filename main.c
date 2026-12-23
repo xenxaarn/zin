@@ -832,8 +832,9 @@ void editorDrawRows(struct abuf *ab) {
       int len = E.row[filerow].rsize - E.coloff;
       if (len < 0) len = 0;
       if (len > E.screencols) len = E.screencols;
-      char *c = &E.row[filerow].render[E.coloff];
-      unsigned char *hl = &E.row[filerow].hl[E.coloff];
+      int start = len > 0 ? E.coloff : 0;
+      char *c = &E.row[filerow].render[start];
+      unsigned char *hl = &E.row[filerow].hl[start];
       int current_color = -1;
       int j;
       for (j = 0; j < len; j++) {
