@@ -1107,7 +1107,7 @@ void initEditor(void) {
 
   if (getWindowSize(&E.screenrows, &E.screencols) == -1)
   die("getWindowSize");
-  E.screenrows -= 2;  
+  E.screenrows -= 2; if (E.screenrows < 1) E.screenrows = 1;  
 }
 
 int main(int argc, char *argv[]) {
